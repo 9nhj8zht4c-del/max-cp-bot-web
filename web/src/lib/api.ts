@@ -1,4 +1,4 @@
-import type { JobState, ParseResult } from "@/types/cp";
+import type { JobState, ParseResult, Selection } from "@/types/cp";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const TOKEN_KEY = "max-cp-access-token";
@@ -75,6 +75,17 @@ export async function startJob(parse: ParseResult): Promise<string> {
 
 export async function fetchJob(jobId: string): Promise<JobState> {
   return request(`/api/jobs/${jobId}`);
+}
+
+export async function buildSelectedCp(
+  jobId: string,
+  selections: Selection[],
+): Promise<{ file: string; selected: number }> {
+  return request(`/api/jobs/${jobId}/cp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ selections }),
+  });
 }
 
 export async function downloadFile(name: string): Promise<void> {
