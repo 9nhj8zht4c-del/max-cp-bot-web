@@ -26,6 +26,13 @@ const EXAMPLE = `Тарелка десертная 20 см фарфор — 24 �
 type Stage = "input" | "confirm" | "search" | "select" | "done";
 type SelectedMap = Record<number, { site: string; candidateUrl: string }>;
 
+const LEGACY_PARAM_KEYS = new Set(["см", "мм", "мл", "л", "d", "д"]);
+
+function readableParams(params: Record<string, string>) {
+  const canonical = Object.entries(params).filter(([key]) => !LEGACY_PARAM_KEYS.has(key));
+  return canonical.length ? canonical : Object.entries(params);
+}
+
 export default function App() {
   const [mode, setMode] = useState<string | null>(null);
   const [accessRequired, setAccessRequired] = useState(false);
@@ -310,7 +317,7 @@ export default function App() {
                         <td className="whitespace-nowrap py-2 pr-3 align-top">{item.quantity ?? "уточнить"}</td>
                         <td className="py-2 pr-3 align-top">{item.unit}</td>
                         <td className="py-2 align-top text-muted-foreground">
-                          {Object.entries(item.params).map(([key, value]) => `${key}: ${value}`).join("; ") || "—"}
+                          {readableParams(item.params).map(([key, value]) => `${key}: ${value}`).join("; ") || "—"}
                         </td>
                       </tr>
                     ))}
@@ -354,7 +361,7 @@ export default function App() {
               <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
                 <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
               </div>
-              <p className="text-sm text-muted-foreground">Товары других категорий и назначений отсеиваются до показа.</p>
+              <p className="text-sm text-muted-foreground">Отсеиваются другие категории и явные несоответствия объёму, диаметру, цвету и форме.</p>
             </CardContent>
           </Card>
         )}
@@ -364,7 +371,7 @@ export default function App() {
             <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat label="Вариантов найдено" value={job.summary?.total_candidates ?? 0} />
               <Stat label="Позиций с вариантами" value={job.summary?.items_with_candidates ?? 0} />
-              <Stat label="Отсеяно по категории" value={job.summary?.rejected ?? 0} />
+              <Stat label="Отсеяно несовместимых" value={job.summary?.rejected ?? 0} />
               <Stat label="Выбрано вами" value={selectedCount} />
             </div>
             {job.summary && job.summary.failed_sites.length > 0 && (
@@ -464,7 +471,11 @@ function ItemPicker({
   onToggle: (itemIndex: number, site: string, candidateUrl: string) => void;
 }) {
   const candidates = itemResult.sites.flatMap((site) =>
-    site.candidates.map((candidate) => ({ candidate, site: site.site, best: site.best })),
+    site.candidates.map((candidate, index) => ({
+      candidate,
+      site: site.site,
+      match: site.best?.candidate_index === index ? site.best : null,
+    })),
   );
   const rejected = itemResult.sites.reduce((sum, site) => sum + site.rejected_count, 0);
   return (
@@ -474,19 +485,20 @@ function ItemPicker({
           <h2 id={`item-${itemIndex}`} className="text-lg font-bold">{itemIndex + 1}. {itemResult.item.name}</h2>
           <p className="text-sm text-muted-foreground">
             {itemResult.item.quantity ?? "уточнить"} {itemResult.item.unit} · {candidates.length} вариантов
-            {rejected > 0 ? ` · ${rejected} отсеяно по категории` : ""}
+            {rejected > 0 ? ` · ${rejected} отсеяно как несовместимые` : ""}
           </p>
         </div>
         {choice && <Badge className="bg-primary"><Check className="mr-1 h-3 w-3" />Выбрано</Badge>}
       </div>
       {candidates.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {candidates.map(({ candidate, site, best }) => (
+          {candidates.map(({ candidate, site, match }) => (
             <CandidateCard
               key={`${site}-${candidate.url}`}
               candidate={candidate}
               site={site}
-              matchLabel={best?.candidate_index !== null && best?.candidate_index !== undefined && itemResult.sites.find((entry) => entry.site === site)?.candidates[best.candidate_index]?.url === candidate.url ? best.match_type : null}
+              matchLabel={match?.match_type ?? null}
+              matchDifferences={match?.differences ?? ""}
               selected={choice?.candidateUrl === candidate.url}
               onToggle={() => onToggle(itemIndex, site, candidate.url)}
             />
@@ -503,12 +515,14 @@ function CandidateCard({
   candidate,
   site,
   matchLabel,
+  matchDifferences,
   selected,
   onToggle,
 }: {
   candidate: Candidate;
   site: string;
   matchLabel: string | null;
+  matchDifferences: string;
   selected: boolean;
   onToggle: () => void;
 }) {
@@ -530,6 +544,7 @@ function CandidateCard({
             {matchLabel && matchLabel !== "нет" && <Badge variant="outline">{matchLabel}</Badge>}
           </div>
           <h3 className="line-clamp-3 text-sm font-semibold leading-snug">{candidate.title}</h3>
+          {matchDifferences && <p className="mt-1 text-xs text-muted-foreground">Проверить: {matchDifferences}</p>}
         </div>
       </div>
       <dl className="mb-4 flex-1 space-y-1 text-sm">
